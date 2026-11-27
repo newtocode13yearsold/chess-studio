@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chess Studio</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">&#9822;</span> Chess Studio</div>
+    <nav class="tabs" role="tablist">
+      <button data-tab="prepare" class="active" role="tab">1 &middot; Prepare</button>
+      <button data-tab="record" role="tab">2 &middot; Play &amp; record</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ============ 1. PREPARE ============ -->
+    <section id="prepare" class="view active">
+      <div class="board-col">
+        <div id="prepBoard"></div>
+        <div class="nav-row">
+          <button class="btn ghost" data-nav="first" title="Start">&#9198;</button>
+          <button class="btn ghost" data-nav="prev" title="Back (left arrow)">&#9664;</button>
+          <button class="btn ghost" data-nav="next" title="Forward (right arrow)">&#9654;</button>
+          <button class="btn ghost" data-nav="last" title="End">&#9197;</button>
+          <button class="btn ghost" id="flipPrep" title="Flip board">&#8645; Flip</button>
+        </div>
+        <p id="prepStatus" class="status"></p>
+      </div>
+
+      <aside class="panel">
+        <div class="card intro">
+          <b>How it works:</b> play the moves of <u>both</u> colours here. Then go to
+          <b>Play &amp; record</b>: you play your colour, and the other colour answers by itself.
+        </div>
+
+        <label class="field"><span>Game name</span><input id="gameName" maxlength="60"></label>
+
+        <div class="field">
+          <span>I play</span>
+          <div class="seg" id="colorSeg">
+            <button data-color="w">&#9817; White</button>
+            <button data-color="b">&#9823; Black</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Moves</h3><span class="muted">bold = my moves</span></div>
+          <div id="moveList" class="moves"></div>
+          <div class="tools">
+            <p class="muted" id="markLabel"></p>
+            <div class="chips" id="markChips">
+              <button data-mark="brilliant" class="chip brilliant">!! Brilliant</button>
+              <button data-mark="great" class="chip great">! Great</button>
+              <button data-mark="blunder" class="chip blunder">?? Blunder</button>
+              <button data-mark="skull" class="chip skull">&#x1F480; Skull</button>
+              <button data-mark="zoom" class="chip fx">&#x1F50D; Zoom</button>
+              <button data-mark="glitch" class="chip fx">&#x26A1; Glitch</button>
+              <button data-mark="" class="chip none">No effect</button>
+            </div>
+            <div class="row">
+              <button id="videoStartBtn" class="btn small ghost">&#9654; Video starts here</button>
+              <span class="muted" id="videoStartLabel"></span>
+            </div>
+          </div>
+          <div class="row">
+            <button id="undoBtn" class="btn ghost small">Undo move</button>
+            <button id="clearBtn" class="btn ghost small">Clear all moves</button>
+          </div>
+        </div>
+
+        <details class="card">
+          <summary>Start from a famous game or a position</summary>
+          <label class="field"><span>Paste a PGN (moves of a game)</span>
+            <textarea id="pgnInput" rows="4" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bc4 ..."></textarea></label>
+          <button id="pgnBtn" class="btn small">Load these moves</button>
+          <label class="field"><span>Or paste a FEN (one position)</span>
+            <input id="fenInput" placeholder="r1bqkbnr/pppp1ppp/2n5/...  w KQkq - 0 1"></label>
+          <div class="row">
+            <button id="fenBtn" class="btn small">Start from this position</button>
+            <button id="stdBtn" class="btn small ghost">Normal start</button>
+          </div>
+          <p class="muted">Tip: load a whole game, go to the move just before the cool part and press
+            <b>&#9654; Video starts here</b>.</p>
+        </details>
+
+        <div class="card">
+          <div class="card-head"><h3>My games</h3></div>
+          <div class="row">
+            <button id="saveBtn" class="btn small">Save</button>
+            <button id="newBtn" class="btn small ghost">New game</button>
+          </div>
+          <ul id="savedList" class="saved"></ul>
+        </div>
+
+        <button class="btn big" data-goto="record">Next: play &amp; record &rarr;</button>
+      </aside>
+    </section>
+
+    <!-- ============ 2. PLAY & RECORD ============ -->
+    <section id="record" class="view">
+      <div id="stageWrap" class="stage-wrap">
+        <div id="stageBox" class="stage-box">
+          <div id="stage" class="stage">
+            <div class="stage-inner" id="stageInner">
+              <div class="caption" id="capText"></div>
+              <div class="player" id="barOpp"></div>
+              <div class="stage-board"><div id="recBoard"></div></div>
+              <div class="player" id="barMe"></div>
+              <div class="spacer"></div>
+              <div class="handle" id="handleText"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="card game-now"><span class="muted">Game:</span> <b id="recGameName"></b></div>
+        <div class="row">
+          <button id="startBtn" class="btn big">&#9654; Start</button>
+          <button id="resetBtn" class="btn ghost">&#8634; Reset</button>
+        </div>
+        <button id="recBtn" class="btn rec">&#9679; Record video</button>
+        <div id="recHint" class="hint"></div>
+        <p id="recStatus" class="status"></p>
+        <div id="recResult" class="result" hidden></div>
+
+        <div class="card">
+          <h3>Effects</h3>
+          <label class="check"><input type="checkbox" data-set="phonk"> Phonk look (dark red, less colour)</label>
+          <label class="check"><input type="checkbox" data-set="grain"> Film grain</label>
+          <label class="check"><input type="checkbox" data-set="checkFlash"> Red flash on check</label>
+          <label class="check"><input type="checkbox" data-set="captureBurst"> Pieces explode when taken</label>
+          <label class="field"><span>Pulse to the beat: BPM of your song (0 = off)</span>
+            <input type="number" min="0" max="220" step="1" data-set="bpm" placeholder="e.g. 130"></label>
+          <p class="muted">The pulse starts with the video, so start your song at the very beginning when you edit.</p>
+          <p class="muted">Try an effect:</p>
+          <div class="chips">
+            <button class="chip brilliant" data-try="brilliant">!! Brilliant</button>
+            <button class="chip great" data-try="great">! Great</button>
+            <button class="chip blunder" data-try="blunder">?? Blunder</button>
+            <button class="chip skull" data-try="skull">&#x1F480; Skull</button>
+            <button class="chip fx" data-try="zoom">&#x1F50D; Zoom</button>
+            <button class="chip fx" data-try="glitch">&#x26A1; Glitch</button>
+            <button class="chip blunder" data-try="check">Check</button>
+            <button class="chip fx" data-try="burst">&#x1F4A5; Capture</button>
+          </div>
+          <p class="muted">Give effects to a move in step 1 (Prepare): they play by themselves on that move.</p>
+        </div>
+
+        <div class="card">
+          <h3>Players</h3>
+          <div class="grid2">
+            <label class="field"><span>My name</span><input data-set="me.name" maxlength="24"></label>
+            <label class="field"><span>My rating</span><input data-set="me.rating" maxlength="6" placeholder="optional"></label>
+            <label class="field"><span>Opponent name</span><input data-set="opp.name" maxlength="24"></label>
+            <label class="field"><span>Opponent rating</span><input data-set="opp.rating" maxlength="6" placeholder="optional"></label>
+          </div>
+          <p class="muted">Use a made-up opponent (not a real player's name).</p>
+        </div>
+
+        <div class="card">
+          <h3>Text on the video</h3>
+          <label class="field"><span>Big text at the top</span><input data-set="caption" maxlength="70"></label>
+          <label class="field"><span>Your @ at the bottom</span><input data-set="handle" maxlength="30" placeholder="@yourname"></label>
+        </div>
+
+        <div class="card">
+          <h3>Look</h3>
+          <label class="field"><span>Board colours</span>
+            <select data-set="theme">
+              <option value="walnut">Walnut</option>
+              <option value="glacier">Glacier</option>
+              <option value="moss">Moss</option>
+              <option value="midnight">Midnight</option>
+              <option value="candy">Candy</option>
+            </select></label>
+          <label class="check"><input type="checkbox" data-set="clock"> Show clocks</label>
+          <label class="field"><span>Minutes on each clock</span><input type="number" min="1" max="60" step="1" data-set="minutes"></label>
+          <label class="check"><input type="checkbox" data-set="sound"> Move sounds</label>
+        </div>
+
+        <div class="card">
+          <h3>Opponent</h3>
+          <div class="grid2">
+            <label class="field"><span>Thinks at least (s)</span><input type="number" min="0" max="20" step="0.1" data-set="thinkMin"></label>
+            <label class="field"><span>Thinks at most (s)</span><input type="number" min="0" max="20" step="0.1" data-set="thinkMax"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Help while playing</h3>
+          <label class="field"><span>Dots when I pick up a piece</span>
+            <select data-set="dots">
+              <option value="all">All legal moves (looks real)</option>
+              <option value="planned">Only my planned move</option>
+              <option value="none">No dots</option>
+            </select></label>
+          <label class="check"><input type="checkbox" data-set="hint"> Show my next planned move here (not on the video)</label>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>

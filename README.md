@@ -1,0 +1,19 @@
+# Chess Studio
+
+Make chess videos without filming real games.
+
+1. **Prepare**: play the moves of both colours, choose which colour is yours, give the cool moves effects and choose where the video starts. You can also paste a PGN (a famous game) or a FEN (one position).
+   One move can have several effects: one big word (!! Brilliant, ! Great or ?? Blunder) plus 💀 Skull (picture goes dark red, skull slams in, deep boom), 🔍 Zoom (the camera dives onto the square) and ⚡ Glitch (picture tears sideways, "GG").
+2. **Play & record**: you play your colour (dots show where you can go), and the other colour answers by itself after a short "thinking" pause. A move that isn't in your plan goes back to its square.
+3. **Record video**: no pop-up and no screen sharing. The page draws the video itself (1080 × 1920, with the move sounds) and saves it to Downloads 2–3 s after the last move. A "Download it again" button appears too. Keep the tab in front while recording: Chrome slows down hidden tabs.
+
+The **Effects** card (step 2) adds effects to the whole video: phonk look (dark red, less colour), film grain, red flash on check, pieces exploding when taken, and a pulse to the beat (type your song's BPM; the pulse starts with the video, so put the song at the very start when you edit). "Try an effect" buttons show each one.
+What you see on the record screen is exactly what goes into the video.
+
+Add your funk / phonk music afterwards inside TikTok, Instagram or YouTube Shorts.
+Use a made-up opponent name, not a real player's.
+
+Run it: `npx serve . -l 5750` in this folder, then open http://localhost:5750
+(the page needs a small web server; double-clicking index.html won't work).
+
+Everything is saved in the browser (localStorage). Chess rules come from chess.js (BSD licence, `lib/`).
