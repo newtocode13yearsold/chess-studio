@@ -14,16 +14,32 @@ const PIECE_FONT = '"Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", ser
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 const IMPACT = 'Impact, "Arial Black", sans-serif';
 const BADGE_COLORS = { brilliant: '#1fbfb8', great: '#4c84e0', blunder: '#e5452f', skull: '#1b1b1f' };
-const WORD_COLORS = { brilliant: '#39f3e6', great: '#7fb2ff', blunder: '#ff5a43' };
+const WORD_COLORS = { brilliant: '#39f3e6', great: '#7fb2ff', blunder: '#ff5a43', freeze: '#e9f2ff' };
 const CONFETTI_COLORS = ['#ffd23f', '#3bceac', '#ee4266', '#8b5cf6', '#ffffff', '#4cc9f0'];
-const WORDS = { brilliant: 'BRILLIANT!!', great: 'GREAT MOVE!', blunder: 'BLUNDER??', glitch: 'GG' };
+const WORDS = { brilliant: 'BRILLIANT!!', great: 'GREAT MOVE!', blunder: 'BLUNDER??', glitch: 'GG', freeze: 'WAIT...' };
 /** How long each effect lasts on screen (ms). */
-const LIFE = { brilliant: 1700, great: 1700, blunder: 1700, skull: 1500, zoom: 1300, glitch: 900 };
+const LIFE = {
+  brilliant: 1700, great: 1700, blunder: 1700, skull: 1500, zoom: 1300, glitch: 900,
+  spin: 1000, shockwave: 900, spotlight: 1800, strobe: 700, fire: 2000, anime: 1100, freeze: 1500,
+};
 /** When the NEXT effect of the same move starts (ms after this one): a bit before
  *  this one has fully faded, so they blend into each other. */
-const STEP = { brilliant: 1150, great: 1150, blunder: 1150, skull: 1150, zoom: 650, glitch: 700 };
+const STEP = {
+  brilliant: 1150, great: 1150, blunder: 1150, skull: 1150, zoom: 650, glitch: 700,
+  spin: 800, shockwave: 450, spotlight: 1200, strobe: 650, fire: 900, anime: 900, freeze: 1300,
+};
 /** How long the game waits after the last effect before the next move (ms). */
-const BUSY = { brilliant: 900, great: 900, blunder: 900, skull: 1300, zoom: 1300, glitch: 900 };
+const BUSY = {
+  brilliant: 900, great: 900, blunder: 900, skull: 1300, zoom: 1300, glitch: 900,
+  spin: 900, shockwave: 700, spotlight: 1300, strobe: 700, fire: 900, anime: 900, freeze: 1400,
+};
+/** The little shake when an effect starts (how strong; missing = no shake). */
+const SHAKE = { brilliant: 1, great: 1, blunder: 1, skull: 1.9, glitch: 1, shockwave: 1.4, fire: 0.8, anime: 0.6 };
+/** The flash when an effect starts: [colour, strength] (missing = no flash). */
+const FLASH = {
+  brilliant: ['#fff', 0.9], great: ['#fff', 0.9], blunder: ['#ff2a1a', 0.55], skull: ['#fff', 0.9],
+  shockwave: ['#fff', 0.55], fire: ['#ff7a1a', 0.5], anime: ['#fff', 0.7], freeze: ['#fff', 0.85],
+};
 const ZOOM_IN = 300;
 const ZOOM_OUT = 450;
 
@@ -123,6 +139,7 @@ export class StageRenderer {
     this.checkAt = -1e9;
     this.badgeKey = '';
     this.badgeAt = 0;
+    this.frozenKey = '';
   }
 
   // ------------------------------------------------------------------ effects
@@ -256,19 +273,35 @@ export class StageRenderer {
       const ph = (((now - this.beat0) % period) + period) % period / period;
       scale *= 1 + 0.035 * Math.exp(-ph * 7);
     }
-    // keep the picture filling the frame
-    fx = clamp(fx, W / (2 * scale), W - W / (2 * scale));
-    fy = clamp(fy, H / (2 * scale), H - H / (2 * scale));
+    // keep the picture filling the frame (zoomed in), or centred (zoomed out)
+    if (scale >= 1) {
+      fx = clamp(fx, W / (2 * scale), W - W / (2 * scale));
+      fy = clamp(fy, H / (2 * scale), H - H / (2 * scale));
+    }
 
-    // each effect (except the zoom) gives its own little shake when it starts
+    // spin: one full turn, the picture shrinks a little in the middle of it
+    for (const s of this.activeSteps(now, 'spin')) {
+      rot += Math.PI * 2 * easeInOut(s.t);
+      scale *= 1 - 0.3 * Math.sin(Math.PI * s.t);
+    }
+    // shockwave: a quick punch in; anime: a small push towards the square
+    for (const s of this.activeSteps(now, 'shockwave')) scale *= 1 + 0.08 * Math.sin(Math.PI * clamp(s.ms / 260));
+    for (const s of this.activeSteps(now, 'anime')) scale *= 1 + 0.07 * keyframes(s.t, [[0, 0], [0.15, 1], [0.8, 1], [1, 0]]);
+    if (scale < 1) {
+      fx = W / 2 + (fx - W / 2) * scale;
+      fy = H / 2 + (fy - H / 2) * scale;
+    }
+
+    // most effects give their own little shake when they start
     for (const s of this.activeSteps(now)) {
       const t = s.ms / 500;
-      if (s.kind === 'zoom' || t >= 1) continue;
-      const a = (1 - t) * (s.kind === 'skull' ? 1.9 : 1);
+      if (!SHAKE[s.kind] || t >= 1) continue;
+      const a = (1 - t) * SHAKE[s.kind];
       rot += Math.sin(t * 28) * 0.02 * a;
       dx += Math.sin(t * 31) * 10 * a;
       dy += Math.cos(t * 23) * 6 * a;
     }
+    this.cam = { scale, fx, fy, dx, dy, rot };
 
     o.setTransform(K, 0, 0, K, 0, 0);
     o.translate(W / 2 + dx, H / 2 + dy);
@@ -295,10 +328,50 @@ export class StageRenderer {
       }
     }
 
+    // ---- shockwave: the picture blurs outwards from the square for a moment
+    for (const s of this.activeSteps(now, 'shockwave')) {
+      const b = 1 - clamp(s.ms / 380);
+      if (b <= 0) continue;
+      const p = this.toScreen(this.fx.focus);
+      for (let i = 1; i <= 3; i++) {
+        const z = 1 + 0.035 * i * b;
+        o.setTransform(z, 0, 0, z, p.x * K * (1 - z), p.y * K * (1 - z));
+        o.globalAlpha = 0.22 * b;
+        o.drawImage(this.canvas, 0, 0);
+      }
+      o.globalAlpha = 1;
+    }
+
+    // ---- freeze: the picture stops ("WAIT..."), goes grey and slowly creeps in
+    let frozen = 0;
+    for (const s of this.activeSteps(now, 'freeze')) {
+      const key = `${this.fx.t0}:${s.at}`;
+      if (!this.frozenCv) {
+        this.frozenCv = document.createElement('canvas');
+        this.frozenCv.width = W * K;
+        this.frozenCv.height = H * K;
+      }
+      if (this.frozenKey !== key) {
+        const fc = this.frozenCv.getContext('2d');
+        fc.setTransform(1, 0, 0, 1, 0, 0);
+        fc.globalCompositeOperation = 'copy';
+        fc.drawImage(this.canvas, 0, 0);
+        fc.globalCompositeOperation = 'source-over';
+        this.frozenKey = key;
+      }
+      frozen = keyframes(s.t, [[0, 1], [0.86, 1], [1, 0]]);
+      const z = 1 + 0.07 * easeInOut(s.t);
+      o.setTransform(K * z, 0, 0, K * z, (W / 2) * K * (1 - z), (H / 2) * K * (1 - z));
+      o.globalAlpha = frozen;
+      o.drawImage(this.frozenCv, 0, 0, W, H);
+      o.globalAlpha = 1;
+    }
+
     // ---- colour grading (works on the whole frame)
     o.setTransform(K, 0, 0, K, 0, 0);
     const skull = Math.max(0, ...this.activeSteps(now, 'skull').map((s) => keyframes(s.t, [[0, 0], [0.06, 1], [0.78, 1], [1, 0]])));
-    const desat = Math.max(set.phonk ? 0.72 : 0, skull);
+    const fire = Math.max(0, ...this.activeSteps(now, 'fire').map((s) => keyframes(s.t, [[0, 0], [0.1, 1], [0.8, 1], [1, 0]])));
+    const desat = Math.max(set.phonk ? 0.72 : 0, skull, frozen * 0.92);
     if (desat > 0) {
       o.globalCompositeOperation = 'saturation';
       o.globalAlpha = desat;
@@ -312,27 +385,54 @@ export class StageRenderer {
       o.fillStyle = '#ff4848';
       o.fillRect(0, 0, W, H);
     }
+    if (frozen > 0) { // a cold, old-photo tint
+      o.globalCompositeOperation = 'multiply';
+      o.globalAlpha = frozen * 0.45;
+      o.fillStyle = '#bcd2ff';
+      o.fillRect(0, 0, W, H);
+    }
+    if (fire > 0) { // warm orange
+      o.globalCompositeOperation = 'multiply';
+      o.globalAlpha = fire * 0.45;
+      o.fillStyle = '#ffa25a';
+      o.fillRect(0, 0, W, H);
+    }
     o.globalCompositeOperation = 'source-over';
     o.globalAlpha = 1;
     if (set.phonk || skull > 0) this.vignette('0,0,0', Math.max(set.phonk ? 0.75 : 0, skull * 0.85), 0.35);
+    if (frozen > 0) this.vignette('0,0,0', frozen * 0.6, 0.4);
+
+    // ---- spotlight: everything goes dark except a circle of light on the square
+    for (const s of this.activeSteps(now, 'spotlight')) this.drawSpotlight(s.t);
 
     // ---- check: red pulse around the edges
     const ct = (now - this.checkAt) / 750;
     if (ct >= 0 && ct < 1) this.vignette('255,20,20', keyframes(ct, [[0, 0], [0.12, 0.95], [1, 0]]), 0.42);
 
-    // ---- flash
-    // ---- flash when an effect starts (white, or red for a blunder)
+    // ---- flash when an effect starts (white, red for a blunder, orange for fire)
     for (const s of this.activeSteps(now)) {
       const t = s.ms / 500;
-      if (t >= 1 || s.kind === 'zoom' || s.kind === 'glitch') continue;
-      const blunder = s.kind === 'blunder';
-      o.globalAlpha = (blunder ? 0.55 : 0.9) * (1 - t);
-      o.fillStyle = blunder ? '#ff2a1a' : '#fff';
+      if (t >= 1 || !FLASH[s.kind]) continue;
+      const [color, power] = FLASH[s.kind];
+      o.globalAlpha = power * (1 - t);
+      o.fillStyle = color;
       o.fillRect(0, 0, W, H);
       o.globalAlpha = 1;
     }
 
+    // ---- strobe: the colours flip (negative) three times, very fast
+    for (const s of this.activeSteps(now, 'strobe')) {
+      if (![[0, 0.12], [0.28, 0.4], [0.56, 0.68]].some(([a, b]) => s.t >= a && s.t < b)) continue;
+      o.globalCompositeOperation = 'difference';
+      o.fillStyle = '#fff';
+      o.fillRect(0, 0, W, H);
+      o.globalCompositeOperation = 'source-over';
+    }
+
     if (this.fx) {
+      for (const s of this.activeSteps(now, 'shockwave')) this.drawRings(s.t);
+      for (const s of this.activeSteps(now, 'anime')) this.drawSpeedLines(s.t, now);
+      for (const s of this.activeSteps(now, 'fire')) this.drawFire(s, now);
       for (const s of this.activeSteps(now, 'skull')) this.drawSkull(s.t);
       for (const s of this.activeSteps(now)) if (WORDS[s.kind]) this.drawWord(s.kind, s.t, now);
     }
@@ -420,6 +520,111 @@ export class StageRenderer {
         c.restore();
       }
     }
+  }
+
+  /** Where a point of the scene lands on the video, after the camera moved. */
+  toScreen(p) {
+    const c = this.cam || { scale: 1, fx: W / 2, fy: H / 2, dx: 0, dy: 0, rot: 0 };
+    const pt = p || { x: W / 2, y: H / 2 };
+    const x = (pt.x - c.fx) * c.scale;
+    const y = (pt.y - c.fy) * c.scale;
+    const cs = Math.cos(c.rot);
+    const sn = Math.sin(c.rot);
+    return { x: W / 2 + c.dx + x * cs - y * sn, y: H / 2 + c.dy + x * sn + y * cs };
+  }
+
+  /** Size of one board square on the video (after the camera). */
+  squareSize() {
+    const el = this.board?.el;
+    return ((el ? el.offsetWidth : 504) / 8) * (this.cam?.scale || 1);
+  }
+
+  drawSpotlight(t) {
+    const o = this.out;
+    const p = this.toScreen(this.fx.focus);
+    const dark = keyframes(t, [[0, 0], [0.14, 0.86], [0.8, 0.86], [1, 0]]);
+    const r = Math.max(8, keyframes(t, [[0, 640], [0.3, this.squareSize() * 0.95], [0.8, this.squareSize() * 0.95], [1, 640]]));
+    const g = o.createRadialGradient(p.x, p.y, r * 0.8, p.x, p.y, r * 1.35);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, `rgba(0,0,0,${dark})`);
+    o.fillStyle = g;
+    o.fillRect(0, 0, W, H);
+    // a soft warm glow in the light
+    const glow = o.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+    glow.addColorStop(0, `rgba(255,236,190,${0.22 * dark})`);
+    glow.addColorStop(1, 'rgba(255,236,190,0)');
+    o.fillStyle = glow;
+    o.fillRect(0, 0, W, H);
+  }
+
+  drawRings(t) {
+    const o = this.out;
+    const p = this.toScreen(this.fx.focus);
+    for (let i = 0; i < 3; i++) {
+      const lt = clamp((t - i * 0.13) / 0.7);
+      if (lt <= 0 || lt >= 1) continue;
+      const e = 1 - (1 - lt) ** 3;
+      o.beginPath();
+      o.arc(p.x, p.y, 16 + e * 720, 0, Math.PI * 2);
+      o.lineWidth = 16 * (1 - lt) + 1;
+      o.strokeStyle = `rgba(255,255,255,${0.85 * (1 - lt)})`;
+      o.stroke();
+    }
+  }
+
+  drawSpeedLines(t, now) {
+    const o = this.out;
+    const p = this.toScreen(this.fx.focus);
+    const power = keyframes(t, [[0, 0], [0.08, 1], [0.75, 1], [1, 0]]);
+    const rand = rng(Math.floor(now / 50) + 11);
+    const clear = this.squareSize() * 1.6; // the piece stays visible in the middle
+    o.save();
+    o.fillStyle = '#fff';
+    for (let i = 0; i < 80; i++) {
+      const a = rand() * Math.PI * 2;
+      const r0 = clear + rand() * 110;
+      const r1 = 1300;
+      const half = (0.004 + rand() * 0.012);
+      o.globalAlpha = power * (0.5 + rand() * 0.45);
+      o.beginPath();
+      o.moveTo(p.x + Math.cos(a) * r0, p.y + Math.sin(a) * r0);
+      o.lineTo(p.x + Math.cos(a - half) * r1, p.y + Math.sin(a - half) * r1);
+      o.lineTo(p.x + Math.cos(a + half) * r1, p.y + Math.sin(a + half) * r1);
+      o.closePath();
+      o.fill();
+    }
+    o.restore();
+  }
+
+  drawFire(s, now) {
+    const o = this.out;
+    const power = keyframes(s.t, [[0, 0], [0.1, 1], [0.8, 1], [1, 0]]);
+    // orange glow coming up from the bottom
+    const g = o.createLinearGradient(0, H, 0, H * 0.45);
+    g.addColorStop(0, `rgba(255,110,20,${0.6 * power})`);
+    g.addColorStop(1, 'rgba(255,110,20,0)');
+    o.fillStyle = g;
+    o.fillRect(0, 0, W, H);
+    // flames rising and swaying
+    const rand = rng(Math.floor(this.fx.t0) + s.at + 5);
+    o.save();
+    o.textAlign = 'center';
+    o.textBaseline = 'middle';
+    for (let i = 0; i < 34; i++) {
+      const x0 = rand() * W;
+      const delay = rand() * 0.45;
+      const dur = 0.4 + rand() * 0.25;
+      const size = 48 + rand() * 50;
+      const sway = rand() * 6;
+      const lt = (s.t - delay) / dur;
+      if (lt < 0 || lt > 1) continue;
+      const y = H + 50 - lt * (H * 0.85);
+      const x = x0 + Math.sin(lt * 6 + sway) * 18;
+      o.globalAlpha = power * keyframes(lt, [[0, 0], [0.15, 1], [0.7, 1], [1, 0]]);
+      o.font = `${size * (1 - lt * 0.45)}px ${EMOJI_FONT}`;
+      o.fillText('\u{1F525}', x, y);
+    }
+    o.restore();
   }
 
   drawSkull(t) {

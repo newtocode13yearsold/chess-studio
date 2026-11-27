@@ -46,8 +46,15 @@ const EFFECTS = {
   great: { badge: '!' },
   blunder: { badge: '??' },
   skull: { badge: '\u{1F480}' },
-  zoom: {},
-  glitch: {},
+  zoom: { icon: '\u{1F50D}' },
+  glitch: { icon: '\u26A1' },
+  spin: { icon: '\u{1F300}' },
+  shockwave: { icon: '\u{1F4A2}' },
+  spotlight: { icon: '\u{1F526}' },
+  strobe: { icon: '\u{1F313}' },
+  fire: { icon: '\u{1F525}' },
+  anime: { icon: '\u{1F4A8}' },
+  freeze: { icon: '\u23F8' },
 };
 const BADGE_ORDER = ['brilliant', 'great', 'blunder', 'skull'];
 
@@ -62,7 +69,7 @@ function badgeFor(list, sq) {
   const kind = [...list].reverse().find((k) => BADGE_ORDER.includes(k));
   return kind && sq ? { sq, kind, text: EFFECTS[kind].badge } : null;
 }
-const effectsLabel = (list) => list.map((k) => (k === 'zoom' ? '\u{1F50D}' : k === 'glitch' ? '⚡' : EFFECTS[k].badge)).join('');
+const effectsLabel = (list) => list.map((k) => EFFECTS[k].badge || EFFECTS[k].icon).join('');
 
 const DEFAULTS = {
   me: { name: 'Me', rating: '' },
@@ -243,7 +250,7 @@ function renderMarkTools() {
   const mv = has ? game.moves[cursor - 1] : null;
   $('#markLabel').innerHTML = has
     ? `Effects on <b>${esc(mv.san)}</b> (${colorOfPly(cursor - 1) === game.myColor ? 'my move' : "opponent's move"}). Pick several: they play one after the other, in the order of the numbers.`
-    : 'Click a move in the list to give it effects (big word, skull, zoom, glitch).';
+    : 'Click a move in the list to give it effects (big word, skull, zoom, spin, fire…).';
   const current = has ? effectsOf(cursor - 1) : [];
   $$('#markChips .chip').forEach((b) => {
     b.disabled = !has;

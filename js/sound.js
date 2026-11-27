@@ -55,7 +55,7 @@ export function soundTrack() {
   }
 }
 
-function knock({ freq = 1500, q = 1.2, vol = 0.8, dur = 0.09 } = {}) {
+function knock({ freq = 1500, q = 1.2, vol = 0.8, dur = 0.09, at = 0 } = {}) {
   const c = ac();
   const len = Math.floor(c.sampleRate * dur);
   const buf = c.createBuffer(1, len, c.sampleRate);
@@ -70,7 +70,7 @@ function knock({ freq = 1500, q = 1.2, vol = 0.8, dur = 0.09 } = {}) {
   const gain = c.createGain();
   gain.gain.value = vol;
   src.connect(filter).connect(gain).connect(out());
-  src.start();
+  src.start(c.currentTime + at);
 }
 
 function tone(freq, at, dur, vol = 0.15, type = 'triangle') {
@@ -128,6 +128,23 @@ function boom(vol = 0.9) {
   osc.stop(t + 1.05);
 }
 
+/** A tone that slides from one pitch to another. */
+function glide(f0, f1, at, dur, vol = 0.15, type = 'sawtooth') {
+  const c = ac();
+  const osc = c.createOscillator();
+  const gain = c.createGain();
+  const t = c.currentTime + at;
+  osc.type = type;
+  osc.frequency.setValueAtTime(f0, t);
+  osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain).connect(out());
+  osc.start(t);
+  osc.stop(t + dur + 0.05);
+}
+
 export const sound = { enabled: true };
 
 const safe = (fn) => (...args) => {
@@ -148,6 +165,19 @@ sound.glitch = safe(() => {
   for (let i = 0; i < 7; i++) tone(200 + Math.random() * 1600, i * 0.04, 0.045, 0.07, 'square');
   knock({ freq: 3000, vol: 0.4, dur: 0.05 });
 });
+sound.spin = safe(() => { whoosh(0.75, 300, 2600, 0.5); whoosh(0.5, 2200, 500, 0.25); });
+sound.shockwave = safe(() => { boom(0.75); knock({ freq: 180, q: 0.6, vol: 1.5, dur: 0.28 }); whoosh(0.4, 1800, 300, 0.3); });
+sound.spotlight = safe(() => { // heartbeat: two low thumps
+  glide(120, 45, 0, 0.18, 0.5, 'sine'); knock({ freq: 90, q: 0.7, vol: 1.2, dur: 0.12 });
+  glide(110, 42, 0.24, 0.22, 0.42, 'sine'); knock({ freq: 85, q: 0.7, vol: 1, dur: 0.12, at: 0.24 });
+});
+sound.strobe = safe(() => { [0, 0.2, 0.39].forEach((at) => { knock({ freq: 4200, vol: 0.7, dur: 0.04, at }); knock({ freq: 260, q: 0.8, vol: 0.8, dur: 0.07, at }); }); });
+sound.fire = safe(() => {
+  whoosh(0.9, 150, 1300, 0.45);
+  for (let i = 0; i < 22; i++) knock({ freq: 1500 + Math.random() * 3500, q: 2, vol: 0.25 + Math.random() * 0.35, dur: 0.02, at: Math.random() * 1.1 });
+});
+sound.anime = safe(() => { whoosh(0.3, 600, 5000, 0.5); tone(2093, 0.12, 0.7, 0.07, 'sine'); tone(3136, 0.14, 0.55, 0.045, 'sine'); });
+sound.freeze = safe(() => { whoosh(0.35, 2600, 260, 0.7); glide(700, 110, 0, 0.4, 0.1); });
 sound.end = safe((win) => { (win ? [392, 523, 659, 784] : [392, 330, 262]).forEach((f, i) => tone(f, i * 0.12, 0.6, 0.14)); });
 
 /** Sound for a move that was just played (chessAfter = position after it). */
