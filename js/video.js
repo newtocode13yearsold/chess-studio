@@ -16,9 +16,43 @@ const IMPACT = 'Impact, "Arial Black", sans-serif';
 const BADGE_COLORS = { brilliant: '#1fbfb8', great: '#4c84e0', blunder: '#e5452f', skull: '#1b1b1f' };
 const WORD_COLORS = { brilliant: '#39f3e6', great: '#7fb2ff', blunder: '#ff5a43' };
 const CONFETTI_COLORS = ['#ffd23f', '#3bceac', '#ee4266', '#8b5cf6', '#ffffff', '#4cc9f0'];
-const WORD_KINDS = ['brilliant', 'great', 'blunder'];
+const WORDS = { brilliant: 'BRILLIANT!!', great: 'GREAT MOVE!', blunder: 'BLUNDER??', glitch: 'GG' };
 /** How long each effect lasts on screen (ms). */
 const LIFE = { brilliant: 1700, great: 1700, blunder: 1700, skull: 1500, zoom: 1300, glitch: 900 };
+/** When the NEXT effect of the same move starts (ms after this one): a bit before
+ *  this one has fully faded, so they blend into each other. */
+const STEP = { brilliant: 1150, great: 1150, blunder: 1150, skull: 1150, zoom: 650, glitch: 700 };
+/** How long the game waits after the last effect before the next move (ms). */
+const BUSY = { brilliant: 900, great: 900, blunder: 900, skull: 1300, zoom: 1300, glitch: 900 };
+const ZOOM_IN = 300;
+const ZOOM_OUT = 450;
+
+/**
+ * The timeline of a move's effects, played one after the other in the order given.
+ * A zoom stays zoomed in while the effects after it play, then glides back out.
+ * Returns { steps: [{ kind, at, life }], zoom: { at, end } | null, total }  (ms).
+ */
+export function planEffects(list) {
+  const kinds = (Array.isArray(list) ? list : [list]).filter((k) => LIFE[k]);
+  const steps = [];
+  let at = 0;
+  for (const kind of kinds) {
+    steps.push({ kind, at, life: LIFE[kind] });
+    at += STEP[kind];
+  }
+  if (!steps.length) return { steps, zoom: null, total: 0 };
+  const last = steps[steps.length - 1];
+  let total = last.at + BUSY[last.kind];
+  let zoom = null;
+  const z = steps.find((s) => s.kind === 'zoom');
+  if (z) {
+    const after = steps.filter((s) => s.at > z.at);
+    const end = after.length ? Math.max(...after.map((s) => s.at + s.life * 0.7)) : z.at + LIFE.zoom;
+    zoom = { at: z.at, end };
+    total = Math.max(total, end);
+  }
+  return { steps, zoom, total };
+}
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -93,12 +127,26 @@ export class StageRenderer {
 
   // ------------------------------------------------------------------ effects
   /** Effects of a marked move: list like ['brilliant', 'zoom'], on square sq. */
-  mark(list, sq, word = '') {
-    const kinds = (Array.isArray(list) ? list : [list]).filter((k) => LIFE[k]);
-    if (!kinds.length) return;
+  mark(list, sq) {
+    const plan = planEffects(list);
+    if (!plan.steps.length) return plan;
     const t0 = performance.now();
-    const life = Math.max(...kinds.map((k) => LIFE[k]));
-    this.fx = { kinds, sq, word, t0, life, focus: sq ? this.sqCenter(sq) : { x: W / 2, y: H / 2 } };
+    const life = Math.max(plan.total, ...plan.steps.map((s) => s.at + s.life));
+    this.fx = { ...plan, sq, t0, life, focus: sq ? this.sqCenter(sq) : { x: W / 2, y: H / 2 } };
+    return plan;
+  }
+
+  /** The effect steps of the current move that are on screen now, with their 0..1 progress. */
+  activeSteps(now, kind) {
+    const fx = this.fx;
+    if (!fx) return [];
+    const out = [];
+    for (const s of fx.steps) {
+      if (kind && s.kind !== kind) continue;
+      const t = (now - fx.t0 - s.at) / s.life;
+      if (t >= 0 && t < 1) out.push({ ...s, t, ms: now - fx.t0 - s.at });
+    }
+    return out;
   }
 
   /** Red pulse around the edges (a king is in check). */
@@ -173,13 +221,6 @@ export class StageRenderer {
     return { x: r.x + (p.col + 0.5) * s, y: r.y + (p.row + 0.5) * s };
   }
 
-  /** 0..1 progress of one effect of the current move, or null when it isn't running. */
-  fxT(kind, now) {
-    const fx = this.fx;
-    if (!fx || !fx.kinds.includes(kind)) return null;
-    const t = (now - fx.t0) / LIFE[kind];
-    return t >= 0 && t < 1 ? t : null;
-  }
 
   // ------------------------------------------------------------------ frame
   draw(now) {
@@ -201,9 +242,10 @@ export class StageRenderer {
     let dx = 0;
     let dy = 0;
     let rot = 0;
-    const zt = this.fxT('zoom', now);
-    if (zt != null && this.fx.focus) {
-      const z = easeInOut(keyframes(zt, [[0, 0], [0.22, 1], [0.72, 1], [1, 0]]));
+    const zoom = this.fx?.zoom;
+    if (zoom && this.fx.focus) {
+      const ms = now - this.fx.t0;
+      const z = easeInOut(clamp(Math.min((ms - zoom.at) / ZOOM_IN, (zoom.end - ms) / ZOOM_OUT)));
       scale = 1 + 0.75 * z;
       fx = W / 2 + (this.fx.focus.x - W / 2) * z;
       fy = H / 2 + (this.fx.focus.y - H / 2) * z;
@@ -218,16 +260,14 @@ export class StageRenderer {
     fx = clamp(fx, W / (2 * scale), W - W / (2 * scale));
     fy = clamp(fy, H / (2 * scale), H - H / (2 * scale));
 
-    if (this.fx) {
-      const shaking = this.fx.kinds.some((k) => k !== 'zoom');
-      const t = (now - this.fx.t0) / 500;
-      if (shaking && t < 1) {
-        const power = this.fx.kinds.includes('skull') ? 1.9 : 1;
-        const a = (1 - t) * power;
-        rot = Math.sin(t * 28) * 0.02 * a;
-        dx = Math.sin(t * 31) * 10 * a;
-        dy = Math.cos(t * 23) * 6 * a;
-      }
+    // each effect (except the zoom) gives its own little shake when it starts
+    for (const s of this.activeSteps(now)) {
+      const t = s.ms / 500;
+      if (s.kind === 'zoom' || t >= 1) continue;
+      const a = (1 - t) * (s.kind === 'skull' ? 1.9 : 1);
+      rot += Math.sin(t * 28) * 0.02 * a;
+      dx += Math.sin(t * 31) * 10 * a;
+      dy += Math.cos(t * 23) * 6 * a;
     }
 
     o.setTransform(K, 0, 0, K, 0, 0);
@@ -238,9 +278,8 @@ export class StageRenderer {
     o.drawImage(this.scene, 0, 0, W, H);
 
     // ---- glitch: slices of the picture jump sideways, with coloured stripes
-    const gt = this.fxT('glitch', now);
-    if (gt != null) {
-      const power = keyframes(gt, [[0, 1], [0.6, 0.8], [1, 0]]);
+    for (const g of this.activeSteps(now, 'glitch')) {
+      const power = keyframes(g.t, [[0, 1], [0.6, 0.8], [1, 0]]);
       const rand = rng(Math.floor(now / 45) + 7);
       for (let i = 0; i < 9; i++) {
         const y = rand() * H;
@@ -258,8 +297,7 @@ export class StageRenderer {
 
     // ---- colour grading (works on the whole frame)
     o.setTransform(K, 0, 0, K, 0, 0);
-    const st = this.fxT('skull', now);
-    const skull = st == null ? 0 : keyframes(st, [[0, 0], [0.06, 1], [0.78, 1], [1, 0]]);
+    const skull = Math.max(0, ...this.activeSteps(now, 'skull').map((s) => keyframes(s.t, [[0, 0], [0.06, 1], [0.78, 1], [1, 0]])));
     const desat = Math.max(set.phonk ? 0.72 : 0, skull);
     if (desat > 0) {
       o.globalCompositeOperation = 'saturation';
@@ -283,23 +321,20 @@ export class StageRenderer {
     if (ct >= 0 && ct < 1) this.vignette('255,20,20', keyframes(ct, [[0, 0], [0.12, 0.95], [1, 0]]), 0.42);
 
     // ---- flash
-    if (this.fx) {
-      const t = (now - this.fx.t0) / 500;
-      if (t < 1) {
-        const k = this.fx.kinds;
-        const color = k.includes('blunder') ? '#ff2a1a' : k.some((x) => x === 'brilliant' || x === 'great' || x === 'skull') ? '#fff' : null;
-        if (color) {
-          o.globalAlpha = (k.includes('blunder') ? 0.55 : 0.9) * (1 - t);
-          o.fillStyle = color;
-          o.fillRect(0, 0, W, H);
-          o.globalAlpha = 1;
-        }
-      }
+    // ---- flash when an effect starts (white, or red for a blunder)
+    for (const s of this.activeSteps(now)) {
+      const t = s.ms / 500;
+      if (t >= 1 || s.kind === 'zoom' || s.kind === 'glitch') continue;
+      const blunder = s.kind === 'blunder';
+      o.globalAlpha = (blunder ? 0.55 : 0.9) * (1 - t);
+      o.fillStyle = blunder ? '#ff2a1a' : '#fff';
+      o.fillRect(0, 0, W, H);
+      o.globalAlpha = 1;
     }
 
     if (this.fx) {
-      this.drawSkull(now);
-      this.drawWord(now);
+      for (const s of this.activeSteps(now, 'skull')) this.drawSkull(s.t);
+      for (const s of this.activeSteps(now)) if (WORDS[s.kind]) this.drawWord(s.kind, s.t, now);
     }
     if (this.endFx) this.drawEnd(now);
     if (this.confetti.length) this.drawConfetti(now);
@@ -387,9 +422,7 @@ export class StageRenderer {
     }
   }
 
-  drawSkull(now) {
-    const t = this.fxT('skull', now);
-    if (t == null) return;
+  drawSkull(t) {
     const o = this.out;
     const alpha = keyframes(t, [[0, 0], [0.06, 1], [0.82, 1], [1, 0]]);
     const scale = keyframes(t, [[0, 3.2], [0.1, 0.92], [0.16, 1.08], [0.24, 1], [0.82, 1.04], [1, 1.25]]);
@@ -411,15 +444,10 @@ export class StageRenderer {
     o.restore();
   }
 
-  drawWord(now) {
-    const fx = this.fx;
-    const kind = WORD_KINDS.find((k) => fx.kinds.includes(k));
-    const glitch = !kind && fx.kinds.includes('glitch');
-    if (!kind && !glitch) return;
-    const word = kind ? fx.word : 'GG';
-    const life = kind ? LIFE[kind] : LIFE.glitch;
-    const t = (now - fx.t0) / life;
-    if (t >= 1 || !word) return;
+  drawWord(kind, t, now) {
+    const glitch = kind === 'glitch';
+    const word = WORDS[kind];
+    if (!word) return;
     const alpha = keyframes(t, [[0, 0], [0.18, 1], [0.8, 1], [1, 0]]);
     const scale = glitch
       ? keyframes(t, [[0, 1.6], [0.15, 1], [1, 1.1]])

@@ -31,14 +31,15 @@ function toast(msg) {
 
 const START_FEN = new Chess().fen();
 const LS = { draft: 'cs_draft', saved: 'cs_saved', settings: 'cs_settings' };
-// Effects you can put on a move (several at once). The first three also put a badge on the piece.
+// Effects you can put on a move. A move can have several: they play one after
+// the other, in the order you clicked them (the timing lives in video.js).
 const EFFECTS = {
-  brilliant: { badge: '!!', word: 'BRILLIANT!!', ms: 900 },
-  great: { badge: '!', word: 'GREAT MOVE!', ms: 900 },
-  blunder: { badge: '??', word: 'BLUNDER??', ms: 900 },
-  skull: { badge: '\u{1F480}', ms: 1500 },
-  zoom: { ms: 1300 },
-  glitch: { word: 'GG', ms: 900 },
+  brilliant: { badge: '!!' },
+  great: { badge: '!' },
+  blunder: { badge: '??' },
+  skull: { badge: '\u{1F480}' },
+  zoom: {},
+  glitch: {},
 };
 const BADGE_ORDER = ['brilliant', 'great', 'blunder', 'skull'];
 
@@ -49,7 +50,8 @@ function effectsOf(i) {
   return (Array.isArray(v) ? v : [v]).filter((k) => EFFECTS[k]);
 }
 function badgeFor(list, sq) {
-  const kind = BADGE_ORDER.find((k) => list.includes(k));
+  // the piece keeps the badge of the LAST verdict (e.g. "!!" then "??" ends on "??")
+  const kind = [...list].reverse().find((k) => BADGE_ORDER.includes(k));
   return kind && sq ? { sq, kind, text: EFFECTS[kind].badge } : null;
 }
 const effectsLabel = (list) => list.map((k) => (k === 'zoom' ? '\u{1F50D}' : k === 'glitch' ? '⚡' : EFFECTS[k].badge)).join('');
@@ -233,12 +235,15 @@ function renderMarkTools() {
   const has = cursor > 0;
   const mv = has ? game.moves[cursor - 1] : null;
   $('#markLabel').innerHTML = has
-    ? `Effects on <b>${esc(mv.san)}</b> (${colorOfPly(cursor - 1) === game.myColor ? 'my move' : "opponent's move"}) &middot; you can pick several:`
+    ? `Effects on <b>${esc(mv.san)}</b> (${colorOfPly(cursor - 1) === game.myColor ? 'my move' : "opponent's move"}). Pick several: they play one after the other, in the order of the numbers.`
     : 'Click a move in the list to give it effects (big word, skull, zoom, glitch).';
   const current = has ? effectsOf(cursor - 1) : [];
   $$('#markChips .chip').forEach((b) => {
     b.disabled = !has;
     b.classList.toggle('on', has && (b.dataset.mark ? current.includes(b.dataset.mark) : !current.length));
+    const n = b.dataset.mark ? current.indexOf(b.dataset.mark) : -1;
+    if (n >= 0 && current.length > 1) b.dataset.order = n + 1;
+    else delete b.dataset.order;
   });
   const vs = game.videoStart;
   $('#videoStartLabel').textContent = vs === 0 ? 'Video starts at the beginning' : `Video starts after ${game.moves[vs - 1]?.san || '?'}`;
@@ -288,14 +293,10 @@ $$('#colorSeg button').forEach((b) => b.addEventListener('click', () => {
 $$('#markChips .chip').forEach((b) => b.addEventListener('click', () => {
   if (cursor === 0) return;
   const k = b.dataset.mark;
-  const WORDS = ['brilliant', 'great', 'blunder'];
   let list = effectsOf(cursor - 1);
   if (!k) list = [];
-  else if (list.includes(k)) list = list.filter((x) => x !== k);
-  else {
-    if (WORDS.includes(k)) list = list.filter((x) => !WORDS.includes(x)); // one big word per move
-    list.push(k);
-  }
+  else if (list.includes(k)) list = list.filter((x) => x !== k); // click again = remove it
+  else list.push(k); // added at the end: it plays after the others
   if (list.length) game.marks[cursor - 1] = list;
   else delete game.marks[cursor - 1];
   saveDraft();
@@ -550,6 +551,7 @@ function recMarks(lastMove, plyIndex, withBadge) {
 }
 
 function clearFx() {
+  fxSoundTimers.forEach(clearTimeout);
   renderer.reset();
   if (!rec.recorder) renderer.beat0 = null; // while recording, the beat counts from the start of the video
 }
@@ -618,18 +620,20 @@ async function playRecMove(plan, dragged) {
   if (rec.chess.inCheck() && settings.checkFlash) renderer.check();
   const fxList = effectsOf(ply);
   if (fxList.length) {
-    fxMark(fxList, m.to);
-    await sleep(Math.max(...fxList.map((k) => EFFECTS[k].ms)));
+    const plan = fxMark(fxList, m.to);
+    await sleep(plan.total); // nobody moves until the last effect is done
   }
   if (run !== rec.runId) return;
   nextTurn();
 }
 
-/** Plays the effects of a marked move (picture + sound). */
+/** Plays the effects of a marked move one after the other (picture + sound). */
+let fxSoundTimers = [];
 function fxMark(list, sq) {
-  const wordKind = list.find((k) => EFFECTS[k].word && k !== 'glitch');
-  list.forEach((k) => sound[k]?.());
-  renderer.mark(list, sq, wordKind ? EFFECTS[wordKind].word : '');
+  fxSoundTimers.forEach(clearTimeout);
+  const plan = renderer.mark(list, sq);
+  fxSoundTimers = plan.steps.map((s) => setTimeout(() => sound[s.kind]?.(), s.at));
+  return plan;
 }
 
 function finish() {

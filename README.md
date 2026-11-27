@@ -3,7 +3,8 @@
 Make chess videos without filming real games.
 
 1. **Prepare**: play the moves of both colours, choose which colour is yours, give the cool moves effects and choose where the video starts. You can also paste a PGN (a famous game) or a FEN (one position).
-   One move can have several effects: one big word (!! Brilliant, ! Great or ?? Blunder) plus 💀 Skull (picture goes dark red, skull slams in, deep boom), 🔍 Zoom (the camera dives onto the square) and ⚡ Glitch (picture tears sideways, "GG").
+   Effects: !! Brilliant, ! Great, ?? Blunder (big word), 💀 Skull (picture goes dark red, skull slams in, deep boom), 🔍 Zoom (the camera dives onto the square) and ⚡ Glitch (picture tears sideways, "GG").
+   One move can have several: they play **one after the other**, in the order you clicked them (the chips show 1, 2, 3…), each one starting as the previous one fades. A zoom stays zoomed in while the effects after it play, then glides back out. The next move waits until the last effect is done.
 2. **Play & record**: you play your colour (dots show where you can go), and the other colour answers by itself after a short "thinking" pause. A move that isn't in your plan goes back to its square.
 3. **Record video**: no pop-up and no screen sharing. The page draws the video itself (1080 × 1920, with the move sounds) and saves it to Downloads 2–3 s after the last move. A "Download it again" button appears too. Keep the tab in front while recording: Chrome slows down hidden tabs.
 
