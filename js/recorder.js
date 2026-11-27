@@ -27,7 +27,7 @@ export function startRecording(canvas, audioTrack, { fileName = 'chess-video' } 
   const done = new Promise((resolve, reject) => {
     recorder.onerror = (e) => reject(e.error || new Error('The recording failed.'));
     recorder.onstop = () => {
-      stream.getVideoTracks().forEach((t) => t.stop()); // keep the audio track: it is reused next time
+      stream.getTracks().forEach((t) => t.stop()); // every recording gets fresh tracks
       const type = recorder.mimeType || mimeType || 'video/webm';
       const ext = type.includes('mp4') ? 'mp4' : 'webm';
       const blob = new Blob(chunks, { type });

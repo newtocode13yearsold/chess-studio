@@ -10,25 +10,45 @@ function ac() {
 // Every sound goes through one "master" volume, which plays on the speakers
 // and can also be sent into the video recording.
 let master = null;
+let speakers = null;
 let streamDest = null;
 function out() {
   const c = ac();
   if (!master) {
     master = c.createGain();
-    master.connect(c.destination);
+    speakers = c.createGain();
+    master.connect(speakers).connect(c.destination);
   }
   return master;
 }
 
-/** Audio track with every move sound, for the video file. */
+/** Mute the speakers only: the sounds still go into the recording (used for silent tests). */
+export function setSpeakers(on) {
+  try { out(); speakers.gain.value = on ? 1 : 0; } catch { /* no audio */ }
+}
+
+/**
+ * A NEW audio track with every move sound, for one video file.
+ * Never reuse the track of an earlier recording: Chrome then drops the silent
+ * start of the new video, and every sound lands about a second too early.
+ */
 export function soundTrack() {
   try {
     const c = ac();
     out();
-    if (!streamDest) {
-      streamDest = c.createMediaStreamDestination();
-      master.connect(streamDest);
+    if (streamDest) {
+      try { master.disconnect(streamDest); } catch { /* already gone */ }
+      try { streamDest.keepAlive?.stop(); } catch { /* already stopped */ }
+      streamDest.stream.getTracks().forEach((t) => t.stop());
     }
+    streamDest = c.createMediaStreamDestination();
+    master.connect(streamDest);
+    // a constant, inaudible signal keeps the track "alive" from the very first moment
+    const keep = c.createConstantSource();
+    keep.offset.value = 0.00001;
+    keep.connect(streamDest);
+    keep.start();
+    streamDest.keepAlive = keep;
     return streamDest.stream.getAudioTracks()[0] || null;
   } catch {
     return null;

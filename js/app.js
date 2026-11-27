@@ -1,6 +1,6 @@
 import { Chess, validateFen } from '../lib/chess.js';
 import { Board, glyph } from './board.js';
-import { sound, moveSound, soundTrack } from './sound.js';
+import { sound, moveSound, soundTrack, setSpeakers } from './sound.js';
 import { StageRenderer } from './video.js';
 import { startRecording } from './recorder.js';
 
@@ -30,6 +30,14 @@ function toast(msg) {
 }
 
 const START_FEN = new Chess().fen();
+const LAND_MS = 170; // a sliding piece (210 ms, easing out) is visually on its square by then
+
+/** The move sound plays when the piece LANDS, like on chess.com (a dragged piece is already there). */
+async function landWithSound(slide, dragged, play) {
+  if (!dragged) await sleep(LAND_MS);
+  play();
+  await slide;
+}
 const LS = { draft: 'cs_draft', saved: 'cs_saved', settings: 'cs_settings' };
 // Effects you can put on a move. A move can have several: they play one after
 // the other, in the order you clicked them (the timing lives in video.js).
@@ -155,8 +163,7 @@ const prepBoard = new Board($('#prepBoard'), {
     }
     game.moves.push({ ...plain(m), san: m.san });
     cursor++;
-    moveSound(m, prepChess);
-    await prepBoard.commit(m, prepChess, dragged);
+    await landWithSound(prepBoard.commit(m, prepChess, dragged), dragged, () => moveSound(m, prepChess));
     saveDraft();
     renderPrepare(false);
     return true;
@@ -610,8 +617,8 @@ async function playRecMove(plan, dragged) {
   const ply = rec.ply;
   const m = rec.chess.move(plain(plan));
   rec.ply++;
-  moveSound(m, rec.chess);
-  await recBoard.commit(m, rec.chess, dragged);
+  const after = rec.chess;
+  await landWithSound(recBoard.commit(m, after, dragged), dragged, () => moveSound(m, after));
   if (run !== rec.runId) return;
   recMarks(m, ply, true);
   renderMaterial();
@@ -689,7 +696,7 @@ const renderer = new StageRenderer($('#stageInner'), recBoard, () => settings);
 renderer.canvas.className = 'video-canvas';
 $('#stage').prepend(renderer.canvas);
 $('#stage').classList.add('live');
-window.chessStudio = { renderer }; // handy for testing in the console
+window.chessStudio = { renderer, sound, setSpeakers }; // handy for testing in the console
 
 // "Try an effect" buttons (they also make a sound, so you hear them too)
 $$('[data-try]').forEach((b) => b.addEventListener('click', () => {
